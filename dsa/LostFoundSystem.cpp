@@ -73,10 +73,7 @@ static void printItem(const Item& item)
 
 // Prints every active item in `items` that satisfies pred
 template <typename Pred>
-static bool printMatching(const vector<Item>& items,
-                          const string& activeStatus,
-                          const string& label,
-                          Pred pred)
+static bool printMatching(const vector<Item>& items,const string& activeStatus,const string& label,Pred pred)
 {
     bool any = false;
     for (const Item& item : items)
@@ -96,7 +93,6 @@ int LostFoundSystem::generateId()
 {
     return nextItemId++;
 }
-
 int LostFoundSystem::generateClaimId()
 {
     return nextClaimId++;
@@ -357,10 +353,7 @@ void LostFoundSystem::searchByLocation(string location)
         cout << "No item found at that location!\n";
 }
 
-// ==========================================
 // MATCHING  (max score = 30+20+20+20+10 = 100)
-// ==========================================
-
 int LostFoundSystem::compareName(const Item& lost, const Item& found) const
 {
     string n1 = toLowerCase(lost.name);
