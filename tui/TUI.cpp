@@ -455,9 +455,10 @@ namespace
       "Search Items",
       "Report an Item",
       "Delete an Item",
+      "Find Matches",
       "Exit"
     };
-    const vector<string> navIcons = {"⌂", "◌", "●", "◎", "✚", "✖", "➜"};
+    const vector<string> navIcons = {"⌂", "◌", "●", "◎", "✚", "✖", "⇄", "➜"};
 
     int selectedPage = 0;
     string outputMessage = "Welcome. Select an option from the sidebar.";
@@ -483,6 +484,7 @@ namespace
     auto lostView = make_shared<ListView>();
     auto foundView = make_shared<ListView>();
     auto searchView = make_shared<ListView>();
+    auto matchesView = make_shared<ListView>();
 
     // Search controls
     vector<string> searchTypes = {"Name", "Category", "Location", "ID"};
@@ -492,7 +494,7 @@ namespace
     // Report form controls
     vector<string> reportTypes = {"Lost", "Found"};
     int selectedReportType = 0;
-    string itemName, category, itemColor, location, date, description;
+    string reporterIdText, itemName, category, itemColor, location, date, description;
 
     // Delete controls
     vector<string> deleteTypes = {"Lost item", "Found item"};
@@ -678,14 +680,35 @@ namespace
 
     // ---- Report -------------------------------------------------------------
     auto reportType = Dropdown(&reportTypes, &selectedReportType);
+    auto reporterIdInput = Input(&reporterIdText, "Positive numeric user ID", styledInput());
     auto nameInput = Input(&itemName, "Item name", styledInput());
     auto categoryInput = Input(&category, "Category", styledInput());
     auto colorInput = Input(&itemColor, "Color", styledInput());
     auto locationInput = Input(&location, "Location", styledInput());
-    auto dateInput = Input(&date, "Date (DD-MM-YYYY)", styledInput());
+    auto dateInput = Input(&date, "Date (YYYY-MM-DD)", styledInput());
     auto descriptionInput = Input(&description, "Description", styledInput());
     auto reportButton = Button("Submit item", [&] {
+      int reporterIdValue = 0;
+      try {
+        size_t used = 0;
+        reporterIdValue = stoi(reporterIdText, &used);
+
+        while (used < reporterIdText.size() &&
+               isspace(static_cast<unsigned char>(reporterIdText[used]))) {
+          ++used;
+        }
+
+        if (used != reporterIdText.size() || reporterIdValue <= 0) {
+          throw invalid_argument("Invalid reporter ID");
+        }
+      } catch (...) {
+        outputMessage = "Invalid reporter ID. Enter a positive number.";
+        armMessage();
+        return;
+      }
+
       Item item{};
+      item.reporterId = reporterIdValue;
       item.name = itemName;
       item.category = category;
       item.color = itemColor;
@@ -698,18 +721,22 @@ namespace
         else system.addFoundItem(item);
       });
 
-      ++dataVersion;
+      bool added = outputMessage.find("successfully registered") != string::npos;
+      if (added) {
+        ++dataVersion;
+        reporterIdText.clear(); itemName.clear(); category.clear();
+        itemColor.clear(); location.clear(); date.clear(); description.clear();
+      }
       armMessage();
-      itemName.clear(); category.clear(); itemColor.clear();
-      location.clear(); date.clear(); description.clear();
     }, styledButton(kGood));
-    auto reportPage = Container::Vertical({reportType, nameInput, categoryInput,
+    auto reportPage = Container::Vertical({reportType, reporterIdInput, nameInput, categoryInput,
       colorInput, locationInput, dateInput, descriptionInput, reportButton});
     auto reportRenderer = Renderer(reportPage, [&] {
       return vbox({
         pageHeader("Report an Item", "Fill in the details and submit"),
         formRow("Report type", reportType),
         text(""),
+        formRow("Reporter ID", reporterIdInput),
         formRow("Name", nameInput),
         formRow("Category", categoryInput),
         formRow("Color", colorInput),
@@ -755,6 +782,30 @@ namespace
       }) | flex;
     });
 
+    // ---- Find Matches -------------------------------------------------------
+    // Reuse the DSA matching function so the TUI uses the same scoring rules
+    // and priority queue as the console application.
+    auto matchesRenderer = Renderer([&] {
+      if (matchesView->version != dataVersion) {
+        matchesView->raw = captureOutput([&] { system.findMatches(); });
+        matchesView->structured = false;
+        matchesView->sel = 0;
+        matchesView->top = 0;
+        matchesView->version = dataVersion;
+      }
+
+      return vbox({
+        pageHeader("Find Matches", "Potential matches ranked by score"),
+        text("Matches are grouped by lost item; the highest-scoring found reports appear first.") | color(kMuted),
+        scrollableText(matchesView->raw, matchesView->sel) | flex
+      }) | flex;
+    });
+    matchesRenderer |= CatchEvent([matchesView](Event event) {
+      if (event == Event::ArrowDown) { moveSel(*matchesView, 1); return true; }
+      if (event == Event::ArrowUp)   { moveSel(*matchesView, -1); return true; }
+      return false;
+    });
+
     // ---- Exit ---------------------------------------------------------------
     auto exitPage = Renderer([] {
       return vbox({
@@ -772,6 +823,7 @@ namespace
       searchRenderer,
       reportRenderer,
       deleteRenderer,
+      matchesRenderer,
       exitPage
     };
 
@@ -843,7 +895,7 @@ namespace
         screen.Exit();                              // Esc in the sidebar quits
         return true;
       }
-      if (selectedPage == 6) {
+      if (selectedPage == 7) {
         screen.Exit();
         return true;
       }
@@ -853,6 +905,7 @@ namespace
         switch (selectedPage) {
           case 3: return searchInput->Focused() ? &searchQuery : nullptr;
           case 4:
+            if (reporterIdInput->Focused()) return &reporterIdText;
             if (nameInput->Focused()) return &itemName;
             if (categoryInput->Focused()) return &category;
             if (colorInput->Focused()) return &itemColor;
@@ -864,7 +917,7 @@ namespace
           default: return nullptr;
         }
       };
-      bool pageHasFocus = selectedPage >= 1 && selectedPage <= 5;
+      bool pageHasFocus = selectedPage >= 1 && selectedPage <= 6;
 
       if (event.is_mouse()) {
         // Clicking the sidebar / the page switches zone.
@@ -898,6 +951,7 @@ namespace
       if (selectedPage == 1) view = lostView;
       else if (selectedPage == 2) view = foundView;
       else if (selectedPage == 3) view = searchView;
+      else if (selectedPage == 6) view = matchesView;
       if (view) {
         if (event == Event::PageDown) { moveSel(*view, 3); return true; }
         if (event == Event::PageUp)   { moveSel(*view, -3); return true; }
